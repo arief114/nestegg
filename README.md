@@ -12,21 +12,32 @@ in the browser's own localStorage.
 ## What it does
 
 - **Dashboard** (`#/`) — the month at a glance: income, spending, money left
-  to save, savings rate, budgets on track, a donut of spending by category,
-  budget progress bars, recent transactions, and savings-goal progress.
+  to save, savings rate, budgets on track, a spending-pace chart against the
+  budget (with a safe-to-spend-per-day figure), a donut of spending by
+  category, budget progress bars, bills still to pay, savings-goal progress,
+  and recent transactions.
 - **Transactions** (`#/transactions`) — every transaction for the month, with
-  search and category filters, plus a working add / edit / delete form.
+  search and category filters, a working add / edit / delete form, and CSV
+  export and import.
 - **Budgets** (`#/budgets`) — a monthly budget per category, editable in
-  place, with progress bars and over-budget warnings.
-- **Goals** (`#/goals`) — savings goals with progress, add money to a goal,
-  and create new goals.
-- **Insights** (`#/insights`) — income vs spending by month (bar chart), a
-  50/30/20 needs–wants–savings check, and plain-language tips computed from
-  the household's own numbers.
+  place, with progress bars, over-budget warnings, and last month's spending
+  beside each card.
+- **Bills** (`#/bills`) — the recurring payments: usual amount, due day, and
+  a mark-paid toggle per month, with overdue and due-soon warnings and a
+  still-to-pay total.
+- **Goals** (`#/goals`) — savings goals with progress, a monthly amount per
+  goal, and a projected finish month at that pace; add money to a goal and
+  create new goals.
+- **Insights** (`#/insights`) — income vs spending across three months, the
+  trend of the biggest categories, the movers against last month, the savings
+  rate trend, a 50/30/20 needs–wants–savings check, and plain-language tips
+  computed from the household's own numbers.
+- **Dark mode** — a header toggle, remembered in the browser.
 
-A month picker switches between October and November 2026. The demo household
-(the Millers) ships with realistic seed data; a "Reset demo data" button on
-the Dashboard restores it.
+A month picker switches between September, October and November 2026. The demo
+household (the Millers) ships with three months of realistic seed data; a
+"Reset demo data" button on the Dashboard restores it. Other pages load on
+first visit, so the first load stays small.
 
 ## Run it locally
 
@@ -45,14 +56,22 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 ## Layout
 
-- `app/index.html` — page shell, header navigation, footer
-- `app/style.css` — the whole design (cream / deep green / amber)
-- `app/main.js` — boot and hash router
-- `app/views.js` — one render function per route
-- `app/store.js` — state, localStorage persistence, summaries
-- `app/data.js` — categories, seed transactions, savings goals
-- `app/charts.js` — hand-drawn SVG donut and bar charts
+- `app/index.html` — page shell, header navigation, dark-mode toggle, footer
+- `app/style.css` — the whole design (cream / deep green / amber, plus dark mode)
+- `app/main.js` — boot and hash router (other pages load on first visit)
+- `app/views.js` — bits every page reuses: month picker, stat cards, budget bars
+- `app/dashboard.js` — dashboard page, incl. the spending-pace chart
+- `app/transactions.js` — transactions page, incl. CSV export and import
+- `app/budgets.js` — budgets page, incl. last-month comparison
+- `app/bills.js` — recurring bills page
+- `app/goals.js` — savings goals page, incl. finish-date projections
+- `app/insights.js` — insights page: trends, movers, 50/30/20
+- `app/store.js` — state, localStorage persistence, summaries, bills, projections
+- `app/data.js` — categories, seed transactions, bills, savings goals
+- `app/charts.js` — hand-drawn SVG donut, bar, pace-line and trend charts
 - `app/format.js` — money and date formatting
+- `app/csv.js` — CSV export and import
+- `app/theme.js` — dark mode
 - `screenshots/` — 4 real renders of the site (see `shots.json`)
 - `vendor/makefun-frontend.ts` — the kit's library, unchanged
 - `main.ts` — the entrypoint program (Node 22, stdlib only)

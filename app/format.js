@@ -1,5 +1,5 @@
-// Money and date formatting helpers for NestEgg. One job: turn numbers and
-// ISO dates into the strings the views show.
+// Formatting helpers for NestEgg v2: money in cents becomes readable dollars,
+// ISO dates become short readable dates, and month codes become names.
 
 export function money(cents) {
   const sign = cents < 0 ? '-' : '';
@@ -17,9 +17,9 @@ export function moneyShort(cents) {
   return money(cents);
 }
 
-export function pct(numerator, denominator) {
-  if (!denominator) return 0;
-  return Math.round((numerator / denominator) * 100);
+export function pct(part, whole) {
+  if (!whole) return 0;
+  return Math.round((part / whole) * 100);
 }
 
 const MONTH_NAMES = [
@@ -42,10 +42,23 @@ export function dateLabel(iso) {
   return MONTH_NAMES[m - 1].slice(0, 3) + ' ' + d + ', ' + y;
 }
 
+export function daysInMonth(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
+}
+
 export function todayIso() {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return y + '-' + m + '-' + d;
+}
+
+export function addMonths(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const total = (y * 12 + (m - 1)) + n;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  return ny + '-' + String(nm).padStart(2, '0');
 }
