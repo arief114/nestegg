@@ -1,158 +1,127 @@
-// Dashboard for NestEgg v2: the month at a glance — headline figures, a
-// spending-pace chart against the budget, where the money went, budgets,
-// upcoming bills, goals and recent transactions.
+// NestEgg v3 — Dashboard: the month at a glance. Income, spending, money
+// left to save, the savings rate, a spending-pace chart against the budget,
+// a donut of spending by category, the envelopes, the runway, the bills
+// still to pay, the goals, and the latest transactions.
 
-import { categoryById } from './data.js';
+import { CATEGORIES, categoryById } from './data.js';
+import { fmtMoney, monthLabel, todayIso } from './format.js';
 import {
-  billsDueTotal, billsForMonth, budgetSummary, categoryTotals,
-  dailyCumulative, goalProgress, monthTotals, transactionsForMonth,
+  billsForMonth, billsDueTotal, budgetSummary, dailyCumulative,
+  envelopeSummary, goalProgress, monthTotals, resetDemo,
+  runwayFigures, transactionsForMonth,
 } from './store.js';
-import { dateLabel, daysInMonth, money, monthLabel, pct, todayIso } from './format.js';
-import { donut, paceLine } from './charts.js';
-import { bindMonthPicker, budgetBar, escapeHtml, pageHead, statCard } from './views.js';
+import { donutChart, paceChart } from './charts.js';
+import {
+  bindMonthPicker, budgetRow, monthPicker, pageHead,
+  progressBar, statCard, txRow,
+} from './views.js';
 
-export function renderDashboard(state, rerender) {
-  const totals = monthTotals(state, state.month);
-  const summary = budgetSummary(state, state.month);
-  const cats = categoryTotals(state, state.month).filter((c) => c.spent > 0);
-  const topCats = cats.slice(0, 6);
-  const recent = transactionsForMonth(state, state.month).slice(0, 6);
-  const savingsRate = totals.income > 0 ? pct(totals.remaining, totals.income) : 0;
-  const onTrack = summary.categories.filter((c) => c.budget > 0 && c.spent <= c.budget).length;
-  const totalCats = summary.categories.filter((c) => c.budget > 0).length;
-
-  // Spending pace: how far through the month are we, and is spending ahead
-  // of the straight-line budget pace?
-  const days = daysInMonth(state.month);
+export function renderDashboard(state, render) {
+  const month = state.month;
+  const totals = monthTotals(state, month);
+  const summary = budgetSummary(state, month);
+  const pace = dailyCumulative(state, month);
   const today = todayIso();
-  const dayToday = state.month === today.slice(0, 7) ? Number(today.slice(8, 10)) : days;
-  const { cumulative } = dailyCumulative(state, state.month);
-  const points = cumulative.slice(0, dayToday);
-  const spentSoFar = points.length ? points[points.length - 1] : 0;
-  const expectedByToday = Math.round((summary.budgeted * dayToday) / days);
-  const paceGap = spentSoFar - expectedByToday;
-  const daysLeft = Math.max(0, days - dayToday);
-  const safePerDay = daysLeft > 0 ? Math.max(0, Math.round((summary.budgeted - spentSoFar) / daysLeft)) : 0;
-  const paceText = paceGap > 0
-    ? `${money(paceGap)} ahead of the budget pace — ease off a little to land on plan.`
-    : `${money(-paceGap)} behind the budget pace — nicely under plan so far.`;
+  const dayOfMonth = today.slice(0, 7) === month ? Number(today.slice(8, 10)) : pace.days;
+  const paceRows = pace.cumulative.slice(0, dayOfMonth);
+  const savingsRate = totals.income > 0
+    ? Math.round(((totals.income - totals.spending) / totals.income) * 100)
+    : 0;
+  const envelopes = envelopeSummary(state, month)
+    .slice()
+    .sort((a, b) => b.spent - a.spent)
+    .slice(0, 4);
+  const runway = runwayFigures(state);
+  const bills = billsForMonth(state, month, today).filter((b) => !b.paid);
+  const unpaidTotal = billsDueTotal(state, month);
+  const donutParts = (() => {
+    const top = summary.categories.filter((c) => c.spent > 0).slice(0, 6);
+    const rest = summary.categories.filter((c) => c.spent > 0).slice(6);
+    const parts = top.map((c) => ({ label: categoryById(c.id).name, value: c.spent, color: categoryById(c.id).color }));
+    if (rest.length) {
+      parts.push({ label: 'Other', value: rest.reduce((s, c) => s + c.spent, 0), color: '#8a8f98' });
+    }
+    return parts;
+  })();
+  const recent = transactionsForMonth(state, month).slice(0, 8);
 
-  const legend = topCats
-    .map((c) => {
-      const cat = categoryById(c.id);
-      return `<li><span class="dot" style="background:${cat.color}"></span>${cat.name}
-        <strong>${money(c.spent)}</strong><span class="muted">${pct(c.spent, totals.spending)}%</span></li>`;
-    })
-    .join('');
-
-  const budgetRows = summary.categories.slice(0, 5)
-    .map((c) => {
-      const cat = categoryById(c.id);
-      const over = c.spent > c.budget;
-      return `<li class="budget-row">
-        <div class="budget-row-head"><span>${cat.name}</span>
-        <span>${money(c.spent)} of ${money(c.budget)}${over ? ' · <span class="over-text">over by ' + money(c.spent - c.budget) + '</span>' : ''}</span></div>
-        ${budgetBar(c.spent, c.budget)}
-      </li>`;
-    })
-    .join('');
-
-  const recentRows = recent
-    .map((t) => `<li><span class="tx-date">${dateLabel(t.date)}</span>
-      <span class="tx-desc">${escapeHtml(t.description)}</span>
-      <span class="tx-amount ${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '−' : '+'}${money(Math.abs(t.amount))}</span></li>`)
-    .join('');
-
-  const goalCards = state.goals
-    .map((g) => `<li class="goal-mini"><span>${escapeHtml(g.name)}</span>
-      <div class="bar"><div class="bar-fill bar-ok" style="width:${goalProgress(g)}%"></div></div>
-      <span class="muted">${money(g.saved)} of ${money(g.target)} · ${goalProgress(g)}%</span></li>`)
-    .join('');
-
-  const openBills = billsForMonth(state, state.month, today).filter((b) => !b.paid);
-  const billRows = openBills.slice(0, 4)
-    .map((b) => `<li><span class="bill-name">${escapeHtml(b.name)}</span>
-      <span class="muted">due day ${b.dueDay}</span>
-      <span class="tx-amount ${b.status === 'overdue' ? 'neg' : ''}">${money(b.amount)}</span></li>`)
-    .join('');
-  const dueTotal = billsDueTotal(state, state.month);
-
-  document.getElementById('view').innerHTML = `
-  ${pageHead('Your month at a glance', 'Income, spending and savings for the Miller household — everything below is live from your own records.', state)}
-
-  <section class="stats" aria-label="Month summary">
-    ${statCard('Income', money(totals.income), monthLabel(state.month), 'good')}
-    ${statCard('Spending', money(totals.spending), pct(totals.spending, totals.income) + '% of income', totals.spending > totals.income ? 'bad' : '')}
-    ${statCard('Left to save', money(totals.remaining), 'Savings rate ' + savingsRate + '%', totals.remaining >= 0 ? 'good' : 'bad')}
-    ${statCard('Budgets on track', onTrack + ' of ' + totalCats, summary.over + ' categor' + (summary.over === 1 ? 'y' : 'ies') + ' over budget', summary.over ? 'warn' : 'good')}
+  const view = document.getElementById('view');
+  view.innerHTML = `
+  ${pageHead('Dashboard', 'The month at a glance for the Miller household — Ana, Ben, Leo and Mia.', monthPicker(state, render))}
+  <section class="stat-grid">
+    ${statCard('Income · ' + monthLabel(month), fmtMoney(totals.income), 'Salary + freelance', 'good')}
+    ${statCard('Spending', fmtMoney(totals.spending), 'of ' + fmtMoney(summary.budgeted) + ' budgeted', totals.spending > summary.budgeted ? 'bad' : '')}
+    ${statCard('Left to save', fmtMoney(totals.remaining), totals.remaining >= 0 ? 'Not spent yet' : 'Over income this month', totals.remaining >= 0 ? 'good' : 'bad')}
+    ${statCard('Savings rate', savingsRate + '%', 'Income minus spending', savingsRate >= 20 ? 'good' : '')}
   </section>
 
-  <section class="card pace-card">
-    <h2>Spending pace — day ${dayToday} of ${days}</h2>
-    <div class="pace-wrap">
-      ${paceLine(points, summary.budgeted, days)}
-      <div class="pace-notes">
-        <p><strong>${money(spentSoFar)}</strong> spent so far, against a budget of <strong>${money(summary.budgeted)}</strong>.</p>
-        <p>${paceText}</p>
-        <p>${daysLeft > 0 ? `Safe to spend: <strong>${money(safePerDay)} a day</strong> for the remaining ${daysLeft} days to stay on budget.` : 'The month is over — see Insights for the full picture.'}</p>
+  <section class="grid-2">
+    <div class="card">
+      <h2>Spending pace</h2>
+      <p class="muted">Cumulative spending against a straight-line budget. Day ${dayOfMonth} of ${pace.days}.</p>
+      ${paceChart(paceRows, summary.budgeted, pace.days)}
+      <p class="card-note">Safe to spend per day from here: <strong>${fmtMoney(Math.max(0, (summary.budgeted - (paceRows[paceRows.length - 1] || 0)) / Math.max(1, pace.days - dayOfMonth)))}</strong></p>
+    </div>
+    <div class="card">
+      <h2>Where the money went</h2>
+      <div class="donut-wrap">${donutChart(donutParts)}
+        <ul class="legend">${donutParts.map((p) => `<li><span class="dot" style="background:${p.color}"></span>${p.label} <strong>${fmtMoney(p.value)}</strong></li>`).join('')}</ul>
       </div>
     </div>
   </section>
 
   <section class="grid-2">
-    <article class="card">
-      <h2>Where the money went</h2>
-      <div class="donut-wrap">
-        ${donut(cats.map((c) => ({ label: categoryById(c.id).name, value: c.spent, color: categoryById(c.id).color })))}
-        <ul class="legend">${legend}</ul>
-      </div>
-      <p class="card-link"><a href="#/transactions">See every transaction →</a></p>
-    </article>
-
-    <article class="card">
-      <h2>Budgets this month</h2>
-      <ul class="budget-list">${budgetRows}</ul>
-      <p class="card-link"><a href="#/budgets">Adjust budgets →</a></p>
-    </article>
+    <div class="card">
+      <h2>Envelopes this month</h2>
+      <p class="muted">Every dollar has a job. Money left in an envelope rolls over.</p>
+      ${envelopes.map((e) => budgetRow(categoryById(e.id), e.spent, e.available)).join('')}
+      <p class="card-link"><a href="#/envelopes">Open the envelope budget →</a></p>
+    </div>
+    <div class="card">
+      <h2>Runway</h2>
+      <p class="runway-big">${runway.months.toFixed(1)} <span>months</span></p>
+      <p class="muted">Cash on hand ${fmtMoney(runway.cash)} lasts ${runway.months.toFixed(1)} months at the recent burn of ${fmtMoney(Math.round(runway.burn))} a month — ${runway.essentialMonths.toFixed(1)} months on needs only.</p>
+      ${progressBar(Math.min(100, (runway.months / 6) * 100), '#1e6b4a')}
+      <p class="card-link"><a href="#/runway">See the full runway forecast →</a></p>
+    </div>
   </section>
 
   <section class="grid-2">
-    <article class="card">
-      <h2>Recent transactions</h2>
-      <ul class="tx-list">${recentRows}</ul>
-      <p class="card-link"><a href="#/transactions">All transactions →</a></p>
-    </article>
-
-    <article class="card">
+    <div class="card">
       <h2>Bills still to pay</h2>
-      ${openBills.length ? `<ul class="tx-list bill-mini">${billRows}</ul>
-      <p class="muted">${money(dueTotal)} still due in ${monthLabel(state.month)} across ${openBills.length} bill${openBills.length === 1 ? '' : 's'}.</p>`
-        : `<p class="muted">Every bill for ${monthLabel(state.month)} is marked paid. Nice work.</p>`}
+      ${bills.length === 0
+        ? '<p class="muted">Every bill this month is paid. Nice work.</p>'
+        : `<ul class="bill-list">${bills.map((b) => `<li><span class="dot" style="background:${categoryById(b.category).color}"></span><span>${b.name}</span><span class="muted">due ${b.dueDay}${b.status === 'overdue' ? ' · overdue' : b.status === 'due soon' ? ' · due soon' : ''}</span><strong>${fmtMoney(b.amount)}</strong></li>`).join('')}</ul><p class="card-note">Still to pay this month: <strong>${fmtMoney(unpaidTotal)}</strong></p>`}
       <p class="card-link"><a href="#/bills">Open bills →</a></p>
-    </article>
+    </div>
+    <div class="card">
+      <h2>Savings goals</h2>
+      ${state.goals.map((g) => `<div class="goal-mini"><span>${g.name}</span>${progressBar(goalProgress(g))}<span class="muted">${fmtMoney(g.saved)} of ${fmtMoney(g.target)}</span></div>`).join('')}
+      <p class="card-link"><a href="#/goals">Open goals &amp; emergency fund →</a></p>
+    </div>
   </section>
 
-  <section class="grid-2">
-    <article class="card">
-      <h2>Savings goals</h2>
-      <ul class="goal-mini-list">${goalCards}</ul>
-      <p class="card-link"><a href="#/goals">Open goals →</a></p>
-    </article>
+  <section class="card">
+    <h2>Recent transactions</h2>
+    <table class="tx-table">
+      <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead>
+      <tbody>${recent.map(txRow).join('')}</tbody>
+    </table>
+    <p class="card-link"><a href="#/transactions">All transactions →</a></p>
+  </section>
 
-    <article class="card">
-      <h2>Your data stays yours</h2>
-      <p class="muted">NestEgg keeps everything in this browser — no account, no tracking, no network requests. Use the month picker to look back at September and October.</p>
-      <p class="fine-print"><button class="link-button" id="reset-demo">Reset demo data</button> · restores the Miller household's original three months.</p>
-    </article>
+  <section class="card muted-card">
+    <h2>Demo data</h2>
+    <p>This site ships with six months of demo data for the Miller household (June–November 2026). Everything you change is saved in this browser only.</p>
+    <button class="btn" id="reset-demo" type="button">Reset demo data</button>
   </section>`;
 
-  bindMonthPicker(state, rerender);
+  bindMonthPicker(state, render);
   const reset = document.getElementById('reset-demo');
-  if (reset) reset.addEventListener('click', () => {
-    if (window.confirm('Reset NestEgg to the demo household data? Your own entries will be replaced.')) {
-      localStorage.removeItem('nestegg-v2');
-      location.hash = '#/';
-      location.reload();
-    }
-  });
+  if (reset) {
+    reset.addEventListener('click', () => {
+      resetDemo();
+      render();
+    });
+  }
 }

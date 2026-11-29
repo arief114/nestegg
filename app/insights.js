@@ -1,122 +1,94 @@
-// Insights for NestEgg v2: three months of income vs spending, the spending
-// trend of the biggest categories, the movers against last month, the 50/30/20
-// check, and plain-language tips computed from the household's own numbers.
+// NestEgg v3 — Insights: six months of income against spending, the
+// trend of the biggest categories, the movers against last month, the
+// savings-rate trend, a 50/30/20 needs–wants–savings check, and
+// plain-language tips computed from the household's own numbers.
 
 import { categoryById } from './data.js';
-import {
-  categoryTotals, monthTotals, spendingChange, totalsForAllMonths,
-} from './store.js';
-import { money, monthLabel, monthShort, pct } from './format.js';
-import { monthBars, trendBars } from './charts.js';
-import { bindMonthPicker, pageHead } from './views.js';
+import { fmtMoney, monthShort } from './format.js';
+import { categoryTotals, spendingChange, totalsForAllMonths } from './store.js';
+import { monthBars } from './charts.js';
+import { bindMonthPicker, monthPicker, pageHead, statCard } from './views.js';
 
-export function renderInsights(state, rerender) {
-  const months = totalsForAllMonths(state);
-  const current = monthTotals(state, state.month);
-  const cats = categoryTotals(state, state.month);
-  const needs = cats.filter((c) => categoryById(c.id).kind === 'need').reduce((s, c) => s + c.spent, 0);
-  const wants = cats.filter((c) => categoryById(c.id).kind === 'want').reduce((s, c) => s + c.spent, 0);
-  const saved = Math.max(0, current.income - current.spending);
-  const base = Math.max(1, current.income);
-  const needPct = pct(needs, base);
-  const wantPct = pct(wants, base);
-  const savePct = pct(saved, base);
+export function renderInsights(state, render) {
+  const month = state.month;
+  const all = totalsForAllMonths(state);
+  const change = spendingChange(state, month);
+  const cats = categoryTotals(state, month);
 
-  const change = spendingChange(state, state.month);
-  const risers = change.byCategory.filter((c) => c.delta > 0).slice(0, 3);
-  const fallers = change.byCategory.filter((c) => c.delta < 0).slice(-3).reverse();
-  const over = cats.filter((c) => c.spent > c.budget && c.budget > 0);
-  const top = cats.filter((c) => c.spent > 0).slice(0, 3);
+  // 50/30/20 split for the month: needs, wants, savings (income - spending).
+  let needs = 0;
+  let wants = 0;
+  for (const c of cats) {
+    if (categoryById(c.id).kind === 'need') needs += c.spent;
+    else wants += c.spent;
+  }
+  const income = all.find((m) => m.month === month)?.income || 0;
+  const savings = Math.max(0, income - (needs + wants));
+  const pct = (v) => (income > 0 ? Math.round((v / income) * 100) : 0);
 
-  // Trend of the three biggest categories across the three months.
-  const trendSeries = top.map((c) => {
-    const cat = categoryById(c.id);
-    const values = months.map((m) => {
-      const row = categoryTotals(state, m.month).find((x) => x.id === c.id);
-      return row ? row.spent : 0;
-    });
-    return { label: cat.name.split(' ')[0], values, color: cat.color };
-  });
+  // Savings rate trend across the six months.
+  const rates = all.map((m) => ({
+    label: monthShort(m.month),
+    rate: m.income > 0 ? Math.round(((m.income - m.spending) / m.income) * 100) : 0,
+  }));
 
-  const moverRows = (list, tone) => list.map((c) => {
-    const cat = categoryById(c.id);
-    return `<li><span class="dot" style="background:${cat.color}"></span>${cat.name}
-      <span class="muted">${money(c.before)} → ${money(c.now)}</span>
-      <strong class="${tone}">${c.delta > 0 ? '+' : '−'}${money(Math.abs(c.delta))}</strong></li>`;
-  }).join('');
+  const movers = (change.byCategory || []).slice(0, 5);
 
   const tips = [];
-  if (over.length) {
-    tips.push(`<strong>${over.map((c) => categoryById(c.id).name).join(', ')}</strong> ran over budget in ${monthLabel(state.month)} — ${over.length === 1 ? 'that category' : 'those categories'} took ${money(over.reduce((s, c) => s + (c.spent - c.budget), 0))} more than planned. Consider raising the budget or trimming one outing.`);
+  if (change.total !== null && change.total > 0) {
+    tips.push(`Spending is up ${fmtMoney(change.total)} on last month — the biggest mover is ${categoryById(movers[0]?.id || 'other').name} (${movers[0] ? (movers[0].delta > 0 ? '+' : '') + fmtMoney(movers[0].delta) : ''}).`);
+  } else if (change.total !== null) {
+    tips.push(`Spending is down ${fmtMoney(-change.total)} on last month. Whatever changed, keep it going.`);
   }
-  if (risers.length) {
-    tips.push(`Biggest riser vs last month: <strong>${categoryById(risers[0].id).name}</strong>, up ${money(risers[0].delta)}. ${risers[0].id === 'groceries' ? 'Weekly shops crept up — check whether the basket or the prices grew.' : 'Worth one look at what changed there.'}`);
-  }
-  if (fallers.length) {
-    tips.push(`Biggest saving vs last month: <strong>${categoryById(fallers[0].id).name}</strong>, down ${money(-fallers[0].delta)}. Whatever changed, keep it.`);
-  }
-  if (change.total !== null) {
-    tips.push(`Spending overall is ${change.total > 0 ? 'up' : 'down'} ${money(Math.abs(change.total))} versus last month (${pct(Math.abs(change.total), current.spending + Math.max(0, -change.total))}%). ${change.total > 0 ? 'The rise came mostly from the categories above.' : 'Nice — the household kept more of its income this month.'}`);
-  }
-  tips.push(`Your 50/30/20 check: needs ${needPct}% (aim ≤ 50%), wants ${wantPct}% (aim ≤ 30%), saved ${savePct}% (aim ≥ 20%). ${savePct >= 20 ? 'You are hitting the savings target — keep it up.' : 'To reach a 20% savings rate, move ' + money(Math.round(base * 0.2) - saved) + ' more to a goal this month.'}`);
+  const biggest = cats[0];
+  if (biggest) tips.push(`${categoryById(biggest.id).name} is the biggest spend at ${fmtMoney(biggest.spent)} — check the Envelopes page to see what is left in it.`);
+  if (pct(savings) < 20) tips.push(`Savings are at ${pct(savings)}% of income, under the 20% guide. Moving even ${fmtMoney(10000)} a month from wants would close most of the gap.`);
+  else tips.push(`Savings are at ${pct(savings)}% of income — above the 20% guide. That gap is what funds the goals and the emergency fund.`);
+  if (pct(wants) > 30) tips.push(`Wants are at ${pct(wants)}% of income, over the 30% guide. Dining out and entertainment are the usual place to trim first.`);
+  tips.push('Six months of data now — the Trends below show which categories keep creeping up.');
 
-  const rateRows = months.map((m) => {
-    const rate = m.income > 0 ? pct(m.income - m.spending, m.income) : 0;
-    return `<li><span>${monthShort(m.month)}</span><div class="bar"><div class="bar-fill bar-good" style="width:${Math.max(0, Math.min(100, rate))}%"></div></div><strong>${rate}% saved</strong></li>`;
-  }).join('');
-
-  document.getElementById('view').innerHTML = `
-  ${pageHead('Insights', `What ${monthLabel(state.month)} actually says about the household's money — three months of it, no guesswork, just your own numbers.`, state)}
-
-  <section class="grid-2">
-    <article class="card">
-      <h2>Income vs spending — three months</h2>
-      ${monthBars(months.map((m) => ({ label: monthShort(m.month), income: m.income, spending: m.spending })))}
-      <p class="muted">${months.map((m) => `${monthShort(m.month)}: ${money(m.income)} in, ${money(m.spending)} out.`).join(' ')}</p>
-    </article>
-
-    <article class="card">
-      <h2>The 50 / 30 / 20 rule</h2>
-      <p class="muted">A classic split: at most 50% of income on needs, 30% on wants, 20% saved. Here is ${monthLabel(state.month)}:</p>
-      <ul class="split-list">
-        <li><span>Needs</span><div class="bar"><div class="bar-fill bar-ok" style="width:${Math.min(100, needPct)}%"></div></div><strong>${needPct}% · ${money(needs)}</strong></li>
-        <li><span>Wants</span><div class="bar"><div class="bar-fill bar-warm" style="width:${Math.min(100, wantPct)}%"></div></div><strong>${wantPct}% · ${money(wants)}</strong></li>
-        <li><span>Saved</span><div class="bar"><div class="bar-fill bar-good" style="width:${Math.min(100, savePct)}%"></div></div><strong>${savePct}% · ${money(saved)}</strong></li>
-      </ul>
-      <p class="fine-print">Needs: housing, groceries, transport, utilities, health, kids &amp; school. Wants: dining, entertainment, clothing, subscriptions, pets, other.</p>
-    </article>
-  </section>
-
-  <section class="grid-2">
-    <article class="card">
-      <h2>Category trend — biggest spends</h2>
-      ${trendBars(trendSeries)}
-      <p class="muted">The three biggest categories of ${monthLabel(state.month)}, month by month. Darker bars are more recent.</p>
-    </article>
-
-    <article class="card">
-      <h2>Savings rate trend</h2>
-      <ul class="split-list rate-list">${rateRows}</ul>
-      <p class="muted">Share of income left unspent each month. A steady rate above 20% is what turns a budget into savings.</p>
-    </article>
-  </section>
-
-  <section class="grid-2">
-    <article class="card">
-      <h2>Up the most vs last month</h2>
-      ${risers.length ? `<ul class="legend mover-list">${moverRows(risers, 'neg')}</ul>` : '<p class="muted">No category rose against last month.</p>'}
-    </article>
-    <article class="card">
-      <h2>Down the most vs last month</h2>
-      ${fallers.length ? `<ul class="legend mover-list">${moverRows(fallers, 'pos')}</ul>` : '<p class="muted">No category fell against last month.</p>'}
-    </article>
+  const view = document.getElementById('view');
+  view.innerHTML = `
+  ${pageHead('Insights', 'Six months of the household’s own numbers — what moved, what it means, and what to do about it.', monthPicker(state, render))}
+  <section class="stat-grid">
+    ${statCard('Needs', pct(needs) + '%', fmtMoney(needs) + ' · guide 50%', pct(needs) <= 55 ? 'good' : '')}
+    ${statCard('Wants', pct(wants) + '%', fmtMoney(wants) + ' · guide 30%', pct(wants) <= 30 ? 'good' : 'bad')}
+    ${statCard('Savings', pct(savings) + '%', fmtMoney(savings) + ' · guide 20%', pct(savings) >= 20 ? 'good' : 'bad')}
+    ${statCard('Savings rate trend', rates[rates.length - 1].rate + '%', 'this month · ' + rates.map((r) => r.rate + '%').join(' → '), '')}
   </section>
 
   <section class="card">
-    <h2>What to do next</h2>
-    <ol class="tips">${tips.map((t) => `<li>${t}</li>`).join('')}</ol>
-    <p class="card-link"><a href="#/budgets">Adjust budgets →</a> &nbsp;·&nbsp; <a href="#/goals">Feed a goal →</a> &nbsp;·&nbsp; <a href="#/bills">Check bills →</a></p>
+    <h2>Income vs spending — six months</h2>
+    ${monthBars(all.map((m) => ({ ...m, label: monthShort(m.month), short: monthShort(m.month) })))}
+    <p class="card-note">Green is income, amber is spending. The gap between them is the savings rate.</p>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Biggest movers vs last month</h2>
+      ${movers.length === 0
+        ? '<p class="muted">No earlier month to compare with yet.</p>'
+        : `<ul class="mover-list">${movers.map((c) => {
+          const cat = categoryById(c.id);
+          return `<li><span class="dot" style="background:${cat.color}"></span><span>${cat.name}</span><span class="muted">${fmtMoney(c.before)} → ${fmtMoney(c.now)}</span><strong class="${c.delta > 0 ? 'spending' : 'income'}">${c.delta > 0 ? '+' : ''}${fmtMoney(c.delta)}</strong></li>`;
+        }).join('')}</ul>`}
+    </div>
+    <div class="card">
+      <h2>Tips from your numbers</h2>
+      <ul class="tips">${tips.map((t) => `<li>${t}</li>`).join('')}</ul>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>50 / 30 / 20 check</h2>
+    <p class="muted">A classic guide: about 50% of income on needs, 30% on wants, 20% to savings. This month the household is at ${pct(needs)} / ${pct(wants)} / ${pct(savings)}.</p>
+    <div class="split-bar">
+      <div style="width:${pct(needs)}%;background:#1e6b4a" title="Needs ${pct(needs)}%"></div>
+      <div style="width:${pct(wants)}%;background:#e9a13b" title="Wants ${pct(wants)}%"></div>
+      <div style="width:${pct(savings)}%;background:#4a7fa5" title="Savings ${pct(savings)}%"></div>
+    </div>
+    <p class="card-note"><span class="dot" style="background:#1e6b4a"></span> Needs ${pct(needs)}% &nbsp; <span class="dot" style="background:#e9a13b"></span> Wants ${pct(wants)}% &nbsp; <span class="dot" style="background:#4a7fa5"></span> Savings ${pct(savings)}%</p>
   </section>`;
 
-  bindMonthPicker(state, rerender);
+  bindMonthPicker(state, render);
 }

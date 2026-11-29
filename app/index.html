@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NestEgg — Household Budget Planner</title>
-<meta name="description" content="NestEgg is a household budget planner that runs entirely in your browser: track income and spending, set category budgets, never miss a bill, save toward goals, and see where the money goes.">
+<meta name="description" content="NestEgg is a household budget planner that runs entirely in your browser: envelope budgets with a Sankey cashflow, bills, a cashflow calendar, a debt snowball planner, a runway forecast, savings goals and an emergency fund.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2314532f'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23e9a13b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
-<script>try{if(localStorage.getItem('nestegg-v2-theme')==='dark'){document.documentElement.dataset.theme='dark';}}catch(e){}</script>
+<script>try{if(localStorage.getItem('nestegg-v3-theme')==='dark'){document.documentElement.dataset.theme='dark';}}catch(e){}</script>
 </head>
 <body>
 <header class="site-header">
@@ -21,8 +21,12 @@
       <a href="#/" data-route="">Dashboard</a>
       <a href="#/transactions" data-route="transactions">Transactions</a>
       <a href="#/budgets" data-route="budgets">Budgets</a>
+      <a href="#/envelopes" data-route="envelopes">Envelopes</a>
       <a href="#/bills" data-route="bills">Bills</a>
+      <a href="#/calendar" data-route="calendar">Calendar</a>
       <a href="#/goals" data-route="goals">Goals</a>
+      <a href="#/debt" data-route="debt">Debt</a>
+      <a href="#/runway" data-route="runway">Runway</a>
       <a href="#/insights" data-route="insights">Insights</a>
     </nav>
     <button class="theme-btn" id="theme-toggle" type="button">☾ Dark</button>
@@ -35,7 +39,7 @@
 <footer class="site-footer">
   <div class="wrap footer-inner">
     <p><strong>NestEgg</strong> keeps your household budget on your own device. Nothing you type leaves this browser — your data is saved in this browser only, and you can wipe it any time from the Dashboard.</p>
-    <p class="footer-note">Built as an original, offline-first web app. No accounts, no tracking, no network requests.</p>
+    <p class="footer-note">Built as an original, offline-first web app. No accounts, no tracking, no network requests. Demo data: six months for the Miller household, June–November 2026.</p>
   </div>
 </footer>
 

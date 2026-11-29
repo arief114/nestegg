@@ -1,9 +1,9 @@
-// NestEgg v2 entrypoint (Node 22, standard library only).
+// NestEgg v3 entrypoint (Node 22, standard library only).
 //
 // This program hands the site in: it copies the static site in app/ and the
 // screenshots in screenshots/ into the output directory and writes
-// dossier.json there, using the vendored make.fun library. The scorer rebuilds
-// the dossier the same way and compares byte for byte, so
+// dossier.json there, using the vendored make.fun library. The scorer
+// rebuilds the dossier the same way and compares byte for byte, so
 // vendor/makefun-frontend.ts must stay untouched.
 //
 // Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:

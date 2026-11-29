@@ -1,198 +1,157 @@
-// Transactions for NestEgg v2: the month's entries with search and category
-// filters, a working add / edit / delete form, and CSV export and import so
-// the household can take its data with it.
+// NestEgg v3 — Transactions: every transaction for the month, with search
+// and category filters, a working add / edit / delete form, and CSV export
+// and import. Editing a transaction re-renders the page so every total
+// on the site follows at once.
 
 import { CATEGORIES, INCOME_CATEGORIES } from './data.js';
+import { fmtMoney } from './format.js';
 import {
-  addTransaction, deleteTransaction, importTransactions, monthTotals,
-  transactionsForMonth, updateTransaction,
+  addTransaction, deleteTransaction, importTransactions,
+  monthTotals, saveState, transactionsForMonth, updateTransaction,
 } from './store.js';
-import { dateLabel, money, monthLabel, todayIso } from './format.js';
 import { downloadCsv, exportCsv, parseCsv } from './csv.js';
-import { bindMonthPicker, escapeHtml, pageHead } from './views.js';
+import { bindMonthPicker, monthPicker, pageHead } from './views.js';
 
-export function renderTransactions(state, rerender) {
-  const all = transactionsForMonth(state, state.month);
-  const totals = monthTotals(state, state.month);
+function esc(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
-  const catOptions = (selected) => [
-    ...CATEGORIES.map((c) => `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${c.name}</option>`),
-    ...INCOME_CATEGORIES.map((c) => `<option value="${c.id}"${c.id === selected ? ' selected' : ''}>${c.name} (income)</option>`),
-  ].join('');
+export function renderTransactions(state, render) {
+  const month = state.month;
+  const rows = transactionsForMonth(state, month);
+  const totals = monthTotals(state, month);
+  const cats = [...CATEGORIES, ...INCOME_CATEGORIES];
 
-  const rows = all.map((t) => {
-    const cat = CATEGORIES.find((c) => c.id === t.category)
-      || INCOME_CATEGORIES.find((c) => c.id === t.category);
-    return `<tr data-id="${t.id}">
-      <td>${dateLabel(t.date)}</td>
-      <td>${escapeHtml(t.description)}</td>
-      <td><span class="cat-chip">${cat ? cat.name : t.category}</span></td>
-      <td class="num ${t.amount < 0 ? 'neg' : 'pos'}">${t.amount < 0 ? '−' : '+'}${money(Math.abs(t.amount))}</td>
-      <td class="row-actions"><button class="small-btn" data-edit="${t.id}">Edit</button>
-      <button class="small-btn danger" data-delete="${t.id}">Delete</button></td>
-    </tr>`;
-  }).join('');
+  const view = document.getElementById('view');
+  view.innerHTML = `
+  ${pageHead('Transactions', 'Every dollar in and out — search it, fix it, add a new one, or bring in a CSV file.', monthPicker(state, render))}
+  <section class="card">
+    <div class="tx-toolbar">
+      <label>Search <input type="search" id="tx-search" placeholder="e.g. GreenMart" aria-label="Search transactions"></label>
+      <label>Category <select id="tx-category"><option value="">All categories</option>${cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+      <button class="btn" id="tx-export" type="button">Export CSV</button>
+      <label class="btn btn-file">Import CSV <input type="file" id="tx-import" accept=".csv,text/csv" hidden></label>
+    </div>
+    <p class="muted" id="tx-count">${rows.length} transactions · income ${fmtMoney(totals.income)} · spending ${fmtMoney(totals.spending)}</p>
+    <p class="muted" id="tx-import-msg" hidden></p>
+    <table class="tx-table">
+      <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th><th></th></tr></thead>
+      <tbody id="tx-body"></tbody>
+    </table>
+  </section>
 
-  document.getElementById('view').innerHTML = `
-  ${pageHead('Transactions', `${all.length} entries in ${monthLabel(state.month)} · ${money(totals.income)} in, ${money(totals.spending)} out.`, state)}
-
-  <section class="grid-2 tx-layout">
-    <article class="card">
-      <h2>All transactions</h2>
-      <div class="tx-filters">
-        <label>Search <input type="search" id="tx-search" placeholder="e.g. GreenMart"></label>
-        <label>Category
-          <select id="tx-filter">
-            <option value="">All categories</option>
-            ${CATEGORIES.map((c) => `<option value="${c.id}">${c.name}</option>`).join('')}
-            ${INCOME_CATEGORIES.map((c) => `<option value="${c.id}">${c.name} (income)</option>`).join('')}
-          </select>
-        </label>
-        <span class="tx-tools">
-          <button class="small-btn" id="tx-export">Export CSV</button>
-          <label class="small-btn file-btn">Import CSV
-            <input type="file" id="tx-import" accept=".csv,text/csv" hidden>
-          </label>
-        </span>
-      </div>
-      <div class="table-wrap">
-        <table class="tx-table">
-          <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th><th></th></tr></thead>
-          <tbody id="tx-body">${rows || '<tr><td colspan="5" class="empty">No transactions match. Add one on the right.</td></tr>'}</tbody>
-        </table>
-      </div>
-      <p class="fine-print" id="tx-count"></p>
-      <p class="fine-print" id="tx-import-note"></p>
-    </article>
-
-    <article class="card">
-      <h2 id="form-title">Add a transaction</h2>
-      <form id="tx-form" class="form">
-        <input type="hidden" id="tx-id" value="">
-        <label>Date <input type="date" id="tx-date" value="${todayIso()}" required></label>
-        <label>Description <input type="text" id="tx-desc" placeholder="e.g. Weekly shop — GreenMart" required maxlength="80"></label>
-        <label>Category <select id="tx-cat">${catOptions('groceries')}</select></label>
-        <label>Type
-          <select id="tx-type">
-            <option value="expense">Spending</option>
-            <option value="income">Income</option>
-          </select>
-        </label>
-        <label>Amount ($) <input type="number" id="tx-amount" min="0.01" step="0.01" placeholder="0.00" required></label>
-        <div class="form-actions">
-          <button type="submit" class="btn primary" id="tx-submit">Add transaction</button>
-          <button type="button" class="btn" id="tx-cancel" hidden>Cancel edit</button>
-        </div>
-        <p class="form-note" id="tx-note"></p>
-      </form>
-      <p class="fine-print">CSV import expects four columns: date (2026-11-05), description, category (one of the names above, e.g. groceries), amount in dollars — spending as a negative number, income as a positive one.</p>
-    </article>
+  <section class="card">
+    <h2>Add a transaction</h2>
+    <form id="tx-form" class="form-grid">
+      <label>Date <input type="date" id="tx-date" required value="${month}-28"></label>
+      <label>Description <input type="text" id="tx-desc" required placeholder="e.g. Weekly shop — GreenMart" maxlength="80"></label>
+      <label>Category <select id="tx-cat">${cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+      <label>Amount ($) <input type="number" id="tx-amount" required step="0.01" placeholder="-42.50 for spending"></label>
+      <p class="form-note">Use a negative amount for spending, a positive one for income.</p>
+      <button class="btn btn-primary" type="submit">Add transaction</button>
+    </form>
   </section>`;
-
-  bindMonthPicker(state, rerender);
 
   const body = document.getElementById('tx-body');
   const count = document.getElementById('tx-count');
   const search = document.getElementById('tx-search');
-  const filter = document.getElementById('tx-filter');
+  const catSelect = document.getElementById('tx-category');
 
-  function applyFilters() {
+  function draw() {
     const q = search.value.trim().toLowerCase();
-    const cat = filter.value;
-    let shown = 0;
-    for (const row of body.querySelectorAll('tr[data-id]')) {
-      const tx = all.find((t) => t.id === row.dataset.id);
-      const matchQ = !q || tx.description.toLowerCase().includes(q);
-      const matchC = !cat || tx.category === cat;
-      row.hidden = !(matchQ && matchC);
-      if (matchQ && matchC) shown += 1;
-    }
-    count.textContent = shown + ' of ' + all.length + ' shown.';
+    const cat = catSelect.value;
+    const shown = rows.filter((t) => {
+      if (cat && t.category !== cat) return false;
+      if (q && !t.description.toLowerCase().includes(q) && !t.date.includes(q)) return false;
+      return true;
+    });
+    body.innerHTML = shown.map((t) => {
+      const c = cats.find((x) => x.id === t.category) || cats[cats.length - 1];
+      return `<tr data-id="${t.id}">
+        <td>${esc(t.date.slice(5))}</td>
+        <td>${esc(t.description)}</td>
+        <td><span class="dot" style="background:${c.color || '#8a8f98'}"></span> ${esc(c.name)}</td>
+        <td class="num ${t.amount >= 0 ? 'income' : 'spending'}">${t.amount >= 0 ? '+' : '−'}${fmtMoney(Math.abs(t.amount))}</td>
+        <td class="row-actions"><button class="link-btn" data-edit="${t.id}" type="button">Edit</button> <button class="link-btn danger" data-del="${t.id}" type="button">Delete</button></td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="5" class="muted">No transactions match.</td></tr>';
+    count.textContent = `${shown.length} of ${rows.length} transactions · income ${fmtMoney(totals.income)} · spending ${fmtMoney(totals.spending)}`;
   }
-  search.addEventListener('input', applyFilters);
-  filter.addEventListener('change', applyFilters);
-  applyFilters();
 
-  document.getElementById('tx-export').addEventListener('click', () => {
-    downloadCsv('nestegg-' + state.month + '.csv', exportCsv(all));
+  draw();
+  search.addEventListener('input', draw);
+  catSelect.addEventListener('change', draw);
+
+  body.addEventListener('click', (event) => {
+    const del = event.target.closest('[data-del]');
+    if (del) {
+      deleteTransaction(state, del.dataset.del);
+      render();
+      return;
+    }
+    const edit = event.target.closest('[data-edit]');
+    if (!edit) return;
+    const t = rows.find((x) => x.id === edit.dataset.edit);
+    if (!t) return;
+    const row = edit.closest('tr');
+    row.innerHTML = `<td colspan="5">
+      <form class="form-grid edit-form">
+        <label>Date <input type="date" name="date" required value="${t.date}"></label>
+        <label>Description <input type="text" name="description" required value="${esc(t.description)}" maxlength="80"></label>
+        <label>Category <select name="category">${cats.map((c) => `<option value="${c.id}"${c.id === t.category ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        <label>Amount ($) <input type="number" name="amount" required step="0.01" value="${(t.amount / 100).toFixed(2)}"></label>
+        <button class="btn btn-primary" type="submit">Save</button>
+        <button class="btn" type="button" data-cancel>Cancel</button>
+      </form></td>`;
+    const form = row.querySelector('form');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      updateTransaction(state, t.id, {
+        date: data.get('date'),
+        description: data.get('description'),
+        category: data.get('category'),
+        amount: Math.round(Number(data.get('amount')) * 100),
+      });
+      render();
+    });
+    form.querySelector('[data-cancel]').addEventListener('click', draw);
   });
 
-  document.getElementById('tx-import').addEventListener('change', (event) => {
-    const file = event.target.files[0];
-    const note = document.getElementById('tx-import-note');
+  document.getElementById('tx-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    addTransaction(state, {
+      date: document.getElementById('tx-date').value,
+      description: document.getElementById('tx-desc').value,
+      category: document.getElementById('tx-cat').value,
+      amount: Math.round(Number(document.getElementById('tx-amount').value) * 100),
+    });
+    render();
+  });
+
+  document.getElementById('tx-export').addEventListener('click', () => {
+    downloadCsv('nestegg-' + month + '.csv', exportCsv(rows));
+  });
+
+  document.getElementById('tx-import').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
     if (!file) return;
+    const msg = document.getElementById('tx-import-msg');
     const reader = new FileReader();
     reader.onload = () => {
       const { rows: parsed, errors } = parseCsv(String(reader.result || ''));
       const added = importTransactions(state, parsed);
-      note.textContent = added + ' transaction' + (added === 1 ? '' : 's') + ' imported.'
-        + (errors.length ? ' Skipped ' + errors.length + ' line' + (errors.length === 1 ? '' : 's') + ': ' + errors.slice(0, 2).join(' ') : '');
-      rerender();
+      msg.hidden = false;
+      msg.textContent = `Imported ${added} transaction${added === 1 ? '' : 's'}${errors.length ? ' — ' + errors.length + ' line' + (errors.length === 1 ? '' : 's') + ' skipped: ' + errors.slice(0, 3).join('; ') : '.'}`;
+      saveState(state);
+      render();
     };
     reader.readAsText(file);
   });
 
-  const form = document.getElementById('tx-form');
-  const idField = document.getElementById('tx-id');
-  const dateField = document.getElementById('tx-date');
-  const descField = document.getElementById('tx-desc');
-  const catField = document.getElementById('tx-cat');
-  const typeField = document.getElementById('tx-type');
-  const amountField = document.getElementById('tx-amount');
-  const note = document.getElementById('tx-note');
-  const submitBtn = document.getElementById('tx-submit');
-  const cancelBtn = document.getElementById('tx-cancel');
-  const formTitle = document.getElementById('form-title');
-
-  body.addEventListener('click', (event) => {
-    const editBtn = event.target.closest('[data-edit]');
-    const delBtn = event.target.closest('[data-delete]');
-    if (delBtn) {
-      const tx = all.find((t) => t.id === delBtn.dataset.delete);
-      if (tx && window.confirm('Delete "' + tx.description + '" (' + money(Math.abs(tx.amount)) + ')?')) {
-        deleteTransaction(state, tx.id);
-        rerender();
-      }
-      return;
-    }
-    if (editBtn) {
-      const tx = all.find((t) => t.id === editBtn.dataset.edit);
-      if (!tx) return;
-      idField.value = tx.id;
-      dateField.value = tx.date;
-      descField.value = tx.description;
-      catField.value = tx.category;
-      typeField.value = tx.amount < 0 ? 'expense' : 'income';
-      amountField.value = (Math.abs(tx.amount) / 100).toFixed(2);
-      formTitle.textContent = 'Edit transaction';
-      submitBtn.textContent = 'Save changes';
-      cancelBtn.hidden = false;
-      form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  });
-
-  cancelBtn.addEventListener('click', () => rerender());
-
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const cents = Math.round(Number(amountField.value) * 100);
-    if (!cents || cents <= 0) {
-      note.textContent = 'Enter an amount above $0.00.';
-      return;
-    }
-    const fields = {
-      date: dateField.value || todayIso(),
-      description: descField.value,
-      category: catField.value,
-      amount: typeField.value === 'expense' ? -cents : cents,
-    };
-    if (idField.value) {
-      updateTransaction(state, idField.value, fields);
-      note.textContent = 'Transaction updated.';
-    } else {
-      addTransaction(state, fields);
-      note.textContent = 'Transaction added to ' + monthLabel(fields.date.slice(0, 7)) + '.';
-    }
-    rerender();
-  });
+  bindMonthPicker(state, render);
 }

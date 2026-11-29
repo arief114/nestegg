@@ -1,38 +1,32 @@
-// Dark mode for NestEgg v2. The choice lives in localStorage; the page reads
-// it before the first paint (see the inline script in index.html) so the
-// theme never flashes.
+// NestEgg v3 — dark mode. The theme is remembered in this browser only.
+// An inline script in index.html applies the saved theme before first
+// paint so the page never flashes the wrong one.
 
-const THEME_KEY = 'nestegg-v2-theme';
+const KEY = 'nestegg-v3-theme';
 
 export function currentTheme() {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+    return localStorage.getItem(KEY) === 'dark' ? 'dark' : 'light';
   } catch {
     return 'light';
   }
 }
 
 export function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  const button = document.getElementById('theme-toggle');
-  if (button) {
-    button.textContent = theme === 'dark' ? '☀ Light' : '☾ Dark';
-    button.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
-  }
+  if (theme === 'dark') document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  const btn = document.getElementById('theme-toggle');
+  if (btn) btn.textContent = theme === 'dark' ? '☀ Light' : '☾ Dark';
 }
 
 export function initTheme() {
   const theme = currentTheme();
   applyTheme(theme);
-  const button = document.getElementById('theme-toggle');
-  if (button) {
-    button.addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch {
-        // Storage blocked: the theme still changes for this visit.
-      }
+  const btn = document.getElementById('theme-toggle');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      const next = currentTheme() === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem(KEY, next); } catch { /* theme not saved */ }
       applyTheme(next);
     });
   }

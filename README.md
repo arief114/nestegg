@@ -12,32 +12,46 @@ in the browser's own localStorage.
 ## What it does
 
 - **Dashboard** (`#/`) — the month at a glance: income, spending, money left
-  to save, savings rate, budgets on track, a spending-pace chart against the
-  budget (with a safe-to-spend-per-day figure), a donut of spending by
-  category, budget progress bars, bills still to pay, savings-goal progress,
-  and recent transactions.
+  to save, savings rate, a spending-pace chart against the budget, a donut
+  of spending by category, the envelopes, the runway, bills still to pay,
+  savings goals, and recent transactions.
 - **Transactions** (`#/transactions`) — every transaction for the month, with
   search and category filters, a working add / edit / delete form, and CSV
   export and import.
 - **Budgets** (`#/budgets`) — a monthly budget per category, editable in
   place, with progress bars, over-budget warnings, and last month's spending
   beside each card.
+- **Envelopes** (`#/envelopes`) — zero-based envelope budgeting: income is
+  assigned to an envelope, spending comes out of its envelope, and what is
+  left rolls over. A Sankey diagram shows income flowing into envelopes
+  and out into spending and savings, and money can be moved between
+  envelopes when plans change.
 - **Bills** (`#/bills`) — the recurring payments: usual amount, due day, and
   a mark-paid toggle per month, with overdue and due-soon warnings and a
   still-to-pay total.
+- **Calendar** (`#/calendar`) — a cashflow calendar: each day shows what came
+  in and what went out, bills due are marked, and clicking a day lists that
+  day's transactions and bills.
 - **Goals** (`#/goals`) — savings goals with progress, a monthly amount per
-  goal, and a projected finish month at that pace; add money to a goal and
-  create new goals.
-- **Insights** (`#/insights`) — income vs spending across three months, the
-  trend of the biggest categories, the movers against last month, the savings
-  rate trend, a 50/30/20 needs–wants–savings check, and plain-language tips
-  computed from the household's own numbers.
+  goal, and a projected finish month — plus the emergency fund, tracked on
+  its own as three months of needs.
+- **Debt** (`#/debt`) — a debt snowball planner: every debt, a payoff order
+  (snowball or avalanche), an extra-payment simulator, and the month the
+  household is debt-free, with the interest along the way.
+- **Runway** (`#/runway`) — how long the cash on hand lasts at the
+  household's recent burn rate, with a 12-month forecast and a trim slider
+  that shows what cutting back buys.
+- **Insights** (`#/insights`) — income vs spending across six months, the
+  biggest movers against last month, the savings-rate trend, a 50/30/20
+  needs–wants–savings check, and plain-language tips computed from the
+  household's own numbers.
 - **Dark mode** — a header toggle, remembered in the browser.
 
-A month picker switches between September, October and November 2026. The demo
-household (the Millers) ships with three months of realistic seed data; a
-"Reset demo data" button on the Dashboard restores it. Other pages load on
-first visit, so the first load stays small.
+A month picker switches between June and November 2026. The demo household
+(the Millers) ships with six months of realistic seed data — 164
+transactions, 9 bills, 3 goals, 3 debts; a "Reset demo data" button on the
+Dashboard restores it. Other pages load on first visit, so the first load
+stays small.
 
 ## Run it locally
 
@@ -63,12 +77,16 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 - `app/dashboard.js` — dashboard page, incl. the spending-pace chart
 - `app/transactions.js` — transactions page, incl. CSV export and import
 - `app/budgets.js` — budgets page, incl. last-month comparison
+- `app/envelopes.js` — envelope budget page, incl. the Sankey diagram
 - `app/bills.js` — recurring bills page
-- `app/goals.js` — savings goals page, incl. finish-date projections
+- `app/calendar.js` — cashflow calendar page
+- `app/goals.js` — savings goals page, incl. the emergency fund
+- `app/debt.js` — debt snowball planner page
+- `app/runway.js` — runway forecast page
 - `app/insights.js` — insights page: trends, movers, 50/30/20
-- `app/store.js` — state, localStorage persistence, summaries, bills, projections
-- `app/data.js` — categories, seed transactions, bills, savings goals
-- `app/charts.js` — hand-drawn SVG donut, bar, pace-line and trend charts
+- `app/store.js` — state, localStorage persistence, summaries, envelopes, debt, runway
+- `app/data.js` — categories, six months of seed transactions, bills, goals, debts
+- `app/charts.js` — hand-drawn SVG donut, pace-line, bar, runway and Sankey charts
 - `app/format.js` — money and date formatting
 - `app/csv.js` — CSV export and import
 - `app/theme.js` — dark mode
